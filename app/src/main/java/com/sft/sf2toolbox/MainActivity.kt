@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
@@ -29,7 +31,8 @@ class MainActivity : Activity() {
     private lateinit var launchBtn: Button
     private lateinit var overlayPermTv: TextView
     private lateinit var notifPermTv: TextView
-    private lateinit var shizukuTv: TextView
+    private lateinit var filesPermTv: TextView
+    private lateinit var folderTv: TextView
     private lateinit var savePathTv: TextView
     private lateinit var diagTv: TextView
     private lateinit var bindingTv: TextView
@@ -42,7 +45,6 @@ class MainActivity : Activity() {
         moneyStatusTv.text = StatusBus.text(it)
         syncSwitch()
     }
-    private val shizukuListener: () -> Unit = { refresh() }
 
     // ------------------------------------------------------------------ UI helpers
 
@@ -100,7 +102,8 @@ class MainActivity : Activity() {
         }
         overlayPermTv = text("")
         notifPermTv = text("")
-        shizukuTv = text("")
+        filesPermTv = text("")
+        folderTv = text("")
         savePathTv = text("")
         diagTv = text("", 11f, 0xFFB8BEC9.toInt()).apply { typeface = Typeface.MONOSPACE }
         bindingTv = text("")
@@ -153,12 +156,11 @@ class MainActivity : Activity() {
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
                 }
             },
-            shizukuTv,
-            button("Request Shizuku permission") { ShizukuHelper.requestPermission() },
-            button("Open Shizuku app") {
-                val i = packageManager.getLaunchIntentForPackage(ShizukuHelper.MANAGER_PACKAGE)
-                if (i != null) startActivity(i) else toast("Shizuku is not installed. It is optional; see the README.")
-            },
+            filesPermTv,
+            button("Grant All files access") { requestAllFiles() },
+            folderTv,
+            button("Grant game folder access") { pickFolder() },
+            button("Remove folder access") { clearFolder() },
             muted(PERMISSION_EXPLANATION)
         ))
 
@@ -209,15 +211,90 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         StatusBus.add(statusListener)
-        ShizukuHelper.addListener(shizukuListener)
-        ShizukuHelper.bind()
         refresh()
     }
 
     override fun onPause() {
         StatusBus.remove(statusListener)
-        ShizukuHelper.removeListener(shizukuListener)
         super.onPause()
+    }
+
+    // ------------------------------------------------------------------ file access
+
+    private fun allFilesGranted(): Boolean =
+        if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestAllFiles() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                startActivity(
+                    Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                )
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        } else {
+            requestPermissions(
+                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE), 2
+            )
+        }
+    }
+
+    /** Opens Android's folder picker, pre-pointed at the game's data folder. */
+    private fun pickFolder() {
+        val g = requireGame() ?: return
+        val initial = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents", "primary:Android/data/${g.packageName}"
+        )
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+            )
+        }
+        try {
+            startActivityForResult(i, REQ_TREE)
+        } catch (e: Exception) {
+            toast("This phone has no folder picker available.")
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_TREE) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            toast("No folder was granted. On some Android versions the picker refuses the game's data folder.")
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            Prefs.safTree = uri.toString()
+            toast("Folder access granted.")
+        } catch (e: Exception) {
+            toast("Android would not keep access to this folder: ${e.message}")
+        }
+        refresh()
+    }
+
+    private fun clearFolder() {
+        Prefs.safTree?.let {
+            try {
+                contentResolver.releasePersistableUriPermission(
+                    Uri.parse(it), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (e: Exception) {
+            }
+        }
+        Prefs.safTree = null
+        refresh()
     }
 
     // ------------------------------------------------------------------ state
@@ -245,16 +322,9 @@ class MainActivity : Activity() {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         notifPermTv.text = "Notifications: " + if (notifOk) "allowed ✓" else "NOT allowed"
 
-        shizukuTv.text = "Shizuku (optional): " + when (ShizukuHelper.state(this)) {
-            ShizukuHelper.State.NOT_INSTALLED -> "not installed"
-            ShizukuHelper.State.NOT_RUNNING -> "installed but not running. Start it in the Shizuku app."
-            ShizukuHelper.State.UNSUPPORTED -> "version too old"
-            ShizukuHelper.State.NEEDS_PERMISSION -> "running, permission not granted yet"
-            ShizukuHelper.State.PERMISSION_DENIED -> "permission denied. Allow this app inside the Shizuku app."
-            ShizukuHelper.State.READY ->
-                "ready as ${ShizukuHelper.uidLabel()}, file service " +
-                    if (ShizukuHelper.fileService != null) "connected ✓" else "connecting…"
-        }
+        filesPermTv.text = "All files access: " + if (allFilesGranted()) "granted ✓" else "NOT granted"
+        folderTv.text = "Game folder access: " +
+            (if (Storage.saf.isAvailable()) "granted ✓ (${Storage.saf.grantedPath() ?: "unsupported volume"})" else "not granted")
 
         savePathTv.text = "Selected save: ${Prefs.savePath ?: "none"}"
         bindingTv.text = "Money field: " + (Candidate.parse(Prefs.binding)?.describe() ?: "not calibrated")
@@ -310,7 +380,7 @@ class MainActivity : Activity() {
                 if (files.isEmpty()) {
                     AlertDialog.Builder(this)
                         .setTitle("No readable save files")
-                        .setMessage("Android does not give this app access to the game's files. Run diagnostics, and see the README section about Shizuku and what it can and cannot reach.")
+                        .setMessage("Android does not give this app access to the game's files yet. Grant \"All files access\" and \"Game folder access\" above, then run diagnostics to see what is reachable on this phone.")
                         .setPositiveButton("OK", null).show()
                 } else {
                     val shown = files.take(60)
@@ -462,8 +532,12 @@ class MainActivity : Activity() {
             "Why each permission is used:\n" +
                 "• Overlay (SYSTEM_ALERT_WINDOW): draws the floating toolbox over the game.\n" +
                 "• Notifications / foreground service: keeps the toolbox and save monitor alive and lets you stop them.\n" +
-                "• Shizuku (optional): lets the Shizuku app lend shell-level file access when Android blocks direct access. " +
-                "It does NOT automatically open the game's private data; use diagnostics to see what is reachable.\n" +
-                "• No internet, no storage-wide permission, no install/uninstall permission is requested."
+                "• All files access: lets the app read/write the save and make backups where Android allows it.\n" +
+                "• Game folder access: you pick the game's data folder in Android's own folder picker; Android remembers that single grant. " +
+                "Some Android versions (13+) refuse to let apps pick other apps' data folders, and a game's private storage is never reachable this way. " +
+                "Use \"Run save diagnostics\" to see what actually works on this phone.\n" +
+                "• No internet permission, no install/uninstall permission, no extra apps required."
+
+        private const val REQ_TREE = 1001
     }
 }

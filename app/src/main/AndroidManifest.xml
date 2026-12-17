@@ -9,16 +9,24 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Show the required foreground-service notification (Android 13+). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Optional: lets the Shizuku manager app grant this app shell-level access. -->
-    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+
+    <!-- File access. "All files access" (Android 11+) lets the app read/write shared storage;
+         on Android 10 and lower the classic storage permissions are used instead. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
 
     <!--
         Package visibility without QUERY_ALL_PACKAGES: we only ask Android for apps
         that have a launcher icon, which is enough to find the installed game.
     -->
     <queries>
-        <!-- To tell "Shizuku not installed" apart from "installed but not running". -->
-        <package android:name="moe.shizuku.privileged.api" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -58,14 +66,5 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Watches the user's own game save file and keeps a configured value" />
         </service>
-
-        <!-- Required by the official Shizuku API so the manager can hand us its binder. -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
     </application>
 </manifest>

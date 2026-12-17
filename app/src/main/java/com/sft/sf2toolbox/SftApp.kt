@@ -5,7 +5,12 @@ import android.app.Application
 class SftApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        instance = this
         Prefs.init(this)
-        ShizukuHelper.init(this)
+    }
+
+    companion object {
+        lateinit var instance: SftApp
+            private set
     }
 }

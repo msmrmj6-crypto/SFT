@@ -193,15 +193,7 @@ class MonitorService : Service() {
     /** FIX: restart the connection, re-check access, and resume monitoring if it is switched on. */
     private fun fix() {
         stopMonitoring()
-        post(MonState.CONNECTING, "FIX: reconnecting…")
-        ShizukuHelper.rebind()
-        var waited = 0
-        while (ShizukuHelper.state(this) == ShizukuHelper.State.READY &&
-            ShizukuHelper.fileService == null && waited < 3000
-        ) {
-            Thread.sleep(200)
-            waited += 200
-        }
+        post(MonState.CONNECTING, "FIX: re-checking file access…")
         val report = quickCheck()
         if (Prefs.moneyEnabled) {
             running = true

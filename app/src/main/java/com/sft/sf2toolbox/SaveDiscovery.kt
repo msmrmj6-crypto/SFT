@@ -19,7 +19,8 @@ data class SaveFile(
 
 /**
  * Reports what is REALLY accessible instead of assuming. Android 11+ blocks other apps from
- * Android/data, and /data/data is private. Whether Shizuku helps depends on its uid.
+ * Android/data, and /data/data is private. A folder grant (SAF) can open some of these on some
+ * Android versions; the report below shows exactly what worked on this phone.
  */
 object SaveDiscovery {
 
@@ -33,6 +34,10 @@ object SaveDiscovery {
     fun report(pkg: String): String {
         val sb = StringBuilder()
         sb.appendLine("Game package: $pkg")
+        sb.appendLine("Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+        val allFiles = if (android.os.Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager() else null
+        sb.appendLine("All files access: ${allFiles ?: "n/a (older Android)"}")
+        sb.appendLine("Granted folder: ${Storage.saf.grantedPath() ?: "none"}")
         for (root in roots(pkg)) {
             sb.appendLine()
             sb.appendLine(root)

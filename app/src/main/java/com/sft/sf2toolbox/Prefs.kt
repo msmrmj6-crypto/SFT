@@ -22,6 +22,11 @@ object Prefs {
         get() = sp.getString("savePath", null)
         set(v) = sp.edit().putString("savePath", v).apply()
 
+    /** Folder the user granted through Android's folder picker (persisted SAF tree URI). */
+    var safTree: String?
+        get() = sp.getString("safTree", null)
+        set(v) = sp.edit().putString("safTree", v).apply()
+
     /** Serialized [Candidate] that points at the money value inside the save. */
     var binding: String?
         get() = sp.getString("binding", null)
